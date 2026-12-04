@@ -17,6 +17,13 @@ const botDir = process.env.MAKEFUN_BOT_DIR ?? "/bot";
 const outputDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
 const MAX_POSTS = 4;
 
+// The address forms the bounty accepts for a post of one's own:
+// https://x.com/<handle>/status/<id> (twitter.com likewise, www. or mobile.
+// before either, or the /i/web/status/<id> form), the id digits only, with
+// an optional query or fragment after it.
+const POST_ADDRESS =
+  /^https:\/\/(?:www\.|mobile\.)?(?:x\.com|twitter\.com)\/(?:[A-Za-z0-9_]{1,15}\/status\/\d+|i\/web\/status\/\d+)(?:[?#]\S*)?$/;
+
 function reject(reason: string): never {
   throw new Error(`POSTS.json rejected: ${reason}`);
 }
@@ -39,8 +46,17 @@ function validatePostsFile(text: string): void {
     reject(`"posts" holds ${posts.length} items; at most ${MAX_POSTS} are allowed`);
   }
   posts.forEach((item, index) => {
-    if (typeof item !== "string" || item.trim().length === 0) {
+    if (typeof item !== "string" || item.length === 0) {
       reject(`posts[${index}] must be a non-empty string URL`);
+    }
+    if (item !== item.trim()) {
+      reject(`posts[${index}] must not carry leading or trailing whitespace`);
+    }
+    if (!POST_ADDRESS.test(item)) {
+      reject(
+        `posts[${index}] is not an X post address ` +
+          `(expected https://x.com/<handle>/status/<id>): ${item}`,
+      );
     }
   });
 }
@@ -48,7 +64,9 @@ function validatePostsFile(text: string): void {
 function main(): void {
   const sourcePath = join(botDir, "POSTS.json");
   const rawBytes = readFileSync(sourcePath);
-  validatePostsFile(rawBytes.toString("utf8"));
+  // Tolerate a UTF-8 byte-order mark when reading, while still copying the
+  // file's original bytes untouched.
+  validatePostsFile(rawBytes.toString("utf8").replace(/^﻿/, ""));
 
   mkdirSync(outputDir, { recursive: true });
   writeFileSync(join(outputDir, "POSTS.json"), rawBytes);
